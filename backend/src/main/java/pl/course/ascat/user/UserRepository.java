@@ -57,6 +57,11 @@ public class UserRepository {
         return jdbc.update("UPDATE users SET is_active = ? WHERE user_id = ?", active, userId);
     }
 
+    /** Records a successful login in login_events. */
+    public void recordLogin(long userId) {
+        jdbc.update("INSERT INTO login_events (user_id) VALUES (?)", userId);
+    }
+
     private Optional<UserRow> optional(java.util.List<UserRow> rows) {
         return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
     }

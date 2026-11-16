@@ -46,3 +46,17 @@ All timestamps are fixed and include UTC offsets. Accounts use example.test
 addresses and valid encoded Argon2id hashes of random, discarded passwords;
 there are no known demo login credentials. Audio files are not included:
 storage_key values are database fixtures, not downloadable assets.
+
+## Development login credentials
+
+The backend hashes passwords with BCrypt, so the Argon2id fixture hashes above
+cannot be authenticated. `02_dev_credentials.sql` replaces them with BCrypt
+hashes of known development passwords (`admin_demo` -> `admin_dev_pass`,
+`mira`/`leon`/`nina`/`archived_user` -> `ascat_dev_pass`) so the API can be
+exercised end to end. These credentials are for local development only.
+
+```sh
+docker compose exec -T postgres \
+  psql -X -v ON_ERROR_STOP=1 -U ascat -d ascat \
+  < database/seeds/02_dev_credentials.sql
+```
