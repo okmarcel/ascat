@@ -111,6 +111,11 @@ public class GlobalExceptionHandler {
         return body(HttpStatus.FORBIDDEN, "Access denied", List.of());
     }
 
+    @ExceptionHandler(org.springframework.dao.EmptyResultDataAccessException.class)
+    public ResponseEntity<ErrorResponse> handleEmptyResult(org.springframework.dao.EmptyResultDataAccessException ex) {
+        return body(HttpStatus.NOT_FOUND, "Requested record does not exist", List.of());
+    }
+
     @ExceptionHandler(DataAccessException.class)
     public ResponseEntity<ErrorResponse> handleDatabase(DataAccessException ex) {
         SQLException sql = findSqlException(ex);
@@ -170,19 +175,28 @@ public class GlobalExceptionHandler {
             // Raised by PL/pgSQL functions and triggers (restore_sample, soft_delete_sample, rating/download guards).
             case "P0001" -> {
                 String message = raw.replaceFirst("^ERROR:\\s*", "");
-                if (message.contains("is not deleted")) {
+                int where = message.indexOf("Where:");
+                if (where >= 0) {
+                    message = message.substring(0, where).trim();
+                }
+                if (message.contains("is not deleted") || message.contains("already archived")) {
                     return body(HttpStatus.CONFLICT, message, List.of());
                 }
                 if (message.contains("not found") || message.contains("does not exist")) {
                     return body(HttpStatus.NOT_FOUND, message, List.of());
                 }
-                if (message.contains("not the owner") || message.contains("administrator") || message.contains("not active")) {
+                if (message.contains("not the owner") || message.contains("administrator")
+                        || message.contains("not active") || message.contains("allowed for")) {
                     return body(HttpStatus.FORBIDDEN, message, List.of());
                 }
                 return body(HttpStatus.BAD_REQUEST, message, List.of());
             }
             case "42501" -> {
                 return body(HttpStatus.FORBIDDEN, "Operation is not permitted for the database role", List.of());
+            }
+            case "42883" -> {
+                log.error("Database function could not be resolved: {}", raw, ex);
+                return body(HttpStatus.INTERNAL_SERVER_ERROR, "Database function could not be resolved: " + raw, List.of());
             }
             case "22000", "22001", "22003", "22004", "22007", "22P02" -> {
                 return body(HttpStatus.BAD_REQUEST, "Invalid value sent to the database: " + raw, List.of());

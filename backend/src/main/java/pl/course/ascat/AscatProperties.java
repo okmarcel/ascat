@@ -6,9 +6,12 @@ import java.nio.file.Path;
 import java.time.Duration;
 
 @ConfigurationProperties(prefix = "ascat")
-public record AscatProperties(Jwt jwt, String storageDir, Reports reports) {
+public record AscatProperties(Jwt jwt, Storage storage, Reports reports) {
 
     public record Jwt(String secret, Duration expiration) {
+    }
+
+    public record Storage(String dir) {
     }
 
     public record Reports(boolean activityAdminOnly) {
@@ -16,6 +19,9 @@ public record AscatProperties(Jwt jwt, String storageDir, Reports reports) {
 
     /** Absolute path of the audio storage directory. */
     public Path storagePath() {
-        return Path.of(storageDir).toAbsolutePath().normalize();
+        if (storage == null || storage.dir() == null || storage.dir().isBlank()) {
+            throw new IllegalStateException("ascat.storage.dir must be configured");
+        }
+        return Path.of(storage.dir()).toAbsolutePath().normalize();
     }
 }
