@@ -105,6 +105,16 @@ public class SampleRepository {
         return first(jdbc.query(LIST_COLUMNS + "FROM v_active_catalog c WHERE c.sample_id = ?", MAPPER, sampleId));
     }
 
+    public List<SampleDto> listInCollection(long collectionId) {
+        return jdbc.query("""
+                SELECT """ + LIST_COLUMNS + """
+                FROM collection_samples cs
+                JOIN v_active_catalog c ON c.sample_id = cs.sample_id
+                WHERE cs.collection_id = ?
+                ORDER BY c.upload_date DESC, c.sample_id
+                """, MAPPER, collectionId).stream().map(SampleDto::from).toList();
+    }
+
     /** Row regardless of the deletion flag; used to tell "deleted" apart from "missing". */
     public Optional<SampleRow> findAny(long sampleId) {
         String sql = """
