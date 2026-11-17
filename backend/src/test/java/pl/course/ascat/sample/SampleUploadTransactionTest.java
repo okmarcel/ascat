@@ -48,7 +48,9 @@ class SampleUploadTransactionTest {
         when(dataSource.getConnection()).thenReturn(connection);
         AudioStorage storage = new AudioStorage(new AscatProperties(
                 null, new AscatProperties.Storage(directory.toString()), null));
-        ProxyFactory proxy = new ProxyFactory(new SampleService(repository, storage));
+        AudioValidator validator = mock(AudioValidator.class);
+        when(validator.validate(any(), anyString())).thenReturn(BigDecimal.ONE);
+        ProxyFactory proxy = new ProxyFactory(new SampleService(repository, storage, validator));
         TransactionInterceptor interceptor = new TransactionInterceptor();
         interceptor.setTransactionManager(new DataSourceTransactionManager(dataSource));
         interceptor.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());

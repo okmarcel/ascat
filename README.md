@@ -38,6 +38,26 @@ On the first start with an empty Docker volume, PostgreSQL automatically runs
 in `/docker-entrypoint-initdb.d` are not rerun when an existing database volume
 is reused. The initial script defines tables, constraints and indexes.
 
+## Audio upload validation
+
+The backend requires `ffmpeg` and `ffprobe` on its PATH. Install FFmpeg before
+starting it (for example, `brew install ffmpeg` on macOS or `apt install ffmpeg`
+on Debian/Ubuntu). Custom binary paths can be set with Spring properties
+`ascat.audio.ffmpeg` and `ascat.audio.ffprobe`.
+
+Uploads must match their WAV, MP3, FLAC, or Ogg filename extension, contain one
+audio stream, and decode without errors. Processing is limited to 30 seconds
+per subprocess. The backend measures duration from decoded audio with normalized
+timestamps. `length_seconds` is optional for every format; if supplied it must be
+finite, positive, and within 0.1 seconds of the measured value. The measured
+value is always stored. Metadata edits may repeat the stored duration but cannot
+replace it with a different duration. Existing uploaded files are not revalidated.
+
+The audio regression tests require FFmpeg too. Their fixtures are synthetic
+0.25-second, 440 Hz mono tones encoded as each supported format; compressed audio
+can include a small amount of padding. Missing FFmpeg is a server configuration
+error; malformed uploads return HTTP 400.
+
 ## Sample data
 
 Load the optional database fixtures after creating the schema:

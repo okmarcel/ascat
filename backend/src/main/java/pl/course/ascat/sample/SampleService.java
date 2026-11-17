@@ -2,8 +2,6 @@ package pl.course.ascat.sample;
 
 import java.io.IOException;
 import java.math.BigDecimal;
-import java.nio.file.Files;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -46,10 +44,12 @@ public class SampleService {
 
     private final SampleRepository repository;
     private final AudioStorage storage;
+    private final AudioValidator audioValidator;
 
-    public SampleService(SampleRepository repository, AudioStorage storage) {
+    public SampleService(SampleRepository repository, AudioStorage storage, AudioValidator audioValidator) {
         this.repository = repository;
         this.storage = storage;
+        this.audioValidator = audioValidator;
     }
 
     public SamplePage list(Map<String, String> params) {
@@ -81,7 +81,8 @@ public class SampleService {
         String cleanName = validateName(name);
         Integer cleanBpm = validateBpm(bpm);
         String format = formatOf(file);
-        BigDecimal length = resolveLength(file, format, lengthSeconds);
+        BigDecimal length = audioValidator.validate(file, format);
+        AudioValidator.checkSuppliedDuration(lengthSeconds, length);
         List<String> cleanTags = validateTags(tags);
 
         String storageKey = UUID.randomUUID() + "." + format;
@@ -120,7 +121,12 @@ public class SampleService {
         Double length = request.lengthSeconds();
         Integer bpm = request.bpm();
 
-        BigDecimal cleanLength = length == null ? null : validateLength(BigDecimal.valueOf(length));
+        BigDecimal cleanLength = null;
+        if (length != null) {
+            cleanLength = repository.findActive(sampleId)
+                    .orElseThrow(() -> ApiException.notFound(deletionMessage(sampleId))).lengthSeconds();
+            AudioValidator.checkSuppliedDuration(length, cleanLength);
+        }
         Integer cleanBpm = validateBpm(bpm);
 
         if (name == null && cleanLength == null && cleanBpm == null) {
@@ -311,13 +317,6 @@ public class SampleService {
         return bpm;
     }
 
-    private BigDecimal validateLength(BigDecimal length) {
-        if (length.compareTo(BigDecimal.ZERO) <= 0) {
-            throw ApiException.badRequest("Field 'length_seconds' must be greater than 0");
-        }
-        return length;
-    }
-
     private String formatOf(MultipartFile file) {
         String filename = file.getOriginalFilename();
         int dot = filename == null ? -1 : filename.lastIndexOf('.');
@@ -329,22 +328,6 @@ public class SampleService {
             throw ApiException.badRequest("Unsupported audio format '" + extension + "' — allowed: " + String.join(", ", FORMATS));
         }
         return extension;
-    }
-
-    private BigDecimal resolveLength(MultipartFile file, String format, Double explicitLength) {
-        if (explicitLength != null) {
-            return validateLength(BigDecimal.valueOf(explicitLength));
-        }
-        if (!format.equals("wav")) {
-            throw ApiException.badRequest(
-                    "Field 'length_seconds' is required for format '" + format + "' — duration is only derivable from WAV headers");
-        }
-        try {
-            return AudioDuration.wavDurationSeconds(file.getBytes())
-                    .orElseThrow(() -> ApiException.badRequest("Uploaded WAV file has no readable RIFF header"));
-        } catch (IOException ex) {
-            throw ApiException.badRequest("Uploaded WAV file could not be read");
-        }
     }
 
     private List<String> validateTags(List<String> tags) {
