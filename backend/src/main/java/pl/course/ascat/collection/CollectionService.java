@@ -3,6 +3,7 @@ package pl.course.ascat.collection;
 import java.util.List;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import pl.course.ascat.sample.SampleDto;
 import pl.course.ascat.sample.SampleRepository;
@@ -55,6 +56,7 @@ public class CollectionService {
         return samples.listInCollection(collectionId);
     }
 
+    @Transactional
     public void attach(AuthPrincipal caller, long collectionId, long sampleId) {
         ownedCollection(caller, collectionId);
         if (samples.findAny(sampleId).isEmpty()) {
@@ -79,7 +81,7 @@ public class CollectionService {
     private CollectionRepository.CollectionRow ownedCollection(AuthPrincipal caller, long collectionId) {
         CollectionRepository.CollectionRow row = collections.findById(collectionId)
                 .orElseThrow(() -> ApiException.notFound("Collection " + collectionId + " does not exist"));
-        if (!caller.isAdmin() && row.ownerId() != caller.userId()) {
+        if (row.ownerId() != caller.userId()) {
             throw ApiException.forbidden("Collection " + collectionId + " belongs to another user");
         }
         return row;

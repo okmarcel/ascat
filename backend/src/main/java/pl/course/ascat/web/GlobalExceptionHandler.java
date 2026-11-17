@@ -3,8 +3,8 @@ package pl.course.ascat.web;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+
+import org.postgresql.util.PSQLException;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,9 +32,6 @@ public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
-    private static final Pattern CONSTRAINT = Pattern.compile(
-            "violates (?:unique|primary key|foreign key|check) constraint \"([^\"]+)\"");
-
     private static final Map<String, String> CONSTRAINT_MESSAGES = Map.ofEntries(
             Map.entry("users_username_ci_uidx", "Username is already taken"),
             Map.entry("users_email_ci_uidx", "Email is already registered"),
@@ -58,6 +55,7 @@ public class GlobalExceptionHandler {
             Map.entry("ratings_user_fkey", "User does not exist"),
             Map.entry("sample_tags_sample_fkey", "Sample does not exist"),
             Map.entry("sample_tags_tag_fkey", "Tag does not exist"),
+            Map.entry("collection_samples_pkey", "Sample is already in this collection"),
             Map.entry("collection_samples_collection_fkey", "Collection does not exist"),
             Map.entry("collection_samples_sample_fkey", "Sample does not exist"),
             Map.entry("collections_name_check", "Collection name must contain at least one non-space character"),
@@ -162,55 +160,49 @@ public class GlobalExceptionHandler {
 
         switch (state) {
             case "23505", "23514", "23502", "23503" -> {
-                String constraint = constraintName(raw);
-                String friendly = constraint == null ? raw : CONSTRAINT_MESSAGES.getOrDefault(constraint, raw);
+                String constraint = ex instanceof PSQLException pg && pg.getServerErrorMessage() != null
+                        ? pg.getServerErrorMessage().getConstraint() : null;
+                String friendly = CONSTRAINT_MESSAGES.getOrDefault(constraint == null ? "" : constraint,
+                        "Value violates a database constraint");
                 HttpStatus status = state.equals("23505") ? HttpStatus.CONFLICT : HttpStatus.BAD_REQUEST;
                 if (state.equals("23503")) {
-                    status = friendly.equals("Sample does not exist") || friendly.equals("Collection does not exist")
-                            || friendly.equals("User does not exist")
-                            ? HttpStatus.NOT_FOUND : HttpStatus.BAD_REQUEST;
+                    status = switch (constraint == null ? "" : constraint) {
+                        case "ratings_sample_fkey", "ratings_user_fkey", "sample_tags_sample_fkey",
+                             "sample_tags_tag_fkey", "collection_samples_collection_fkey",
+                             "collection_samples_sample_fkey", "downloads_sample_fkey",
+                             "downloads_user_fkey", "login_events_user_fkey" -> HttpStatus.NOT_FOUND;
+                        default -> HttpStatus.BAD_REQUEST;
+                    };
                 }
                 return body(status, friendly, List.of());
             }
-            // Raised by PL/pgSQL functions and triggers (restore_sample, soft_delete_sample, rating/download guards).
-            case "P0001" -> {
-                String message = raw.replaceFirst("^ERROR:\\s*", "");
-                int where = message.indexOf("Where:");
-                if (where >= 0) {
-                    message = message.substring(0, where).trim();
-                }
-                if (message.contains("is not deleted") || message.contains("already archived")) {
-                    return body(HttpStatus.CONFLICT, message, List.of());
-                }
-                if (message.contains("not found") || message.contains("does not exist")) {
-                    return body(HttpStatus.NOT_FOUND, message, List.of());
-                }
-                if (message.contains("not the owner") || message.contains("administrator")
-                        || message.contains("not active") || message.contains("allowed for")) {
-                    return body(HttpStatus.FORBIDDEN, message, List.of());
-                }
-                return body(HttpStatus.BAD_REQUEST, message, List.of());
+            case "A0404" -> {
+                return body(HttpStatus.NOT_FOUND, "Sample does not exist", List.of());
+            }
+            case "A0403" -> {
+                return body(HttpStatus.FORBIDDEN, "Operation requires an active owner or administrator", List.of());
+            }
+            case "A0409" -> {
+                return body(HttpStatus.CONFLICT, "Sample state does not allow this operation", List.of());
+            }
+            case "40001", "40P01" -> {
+                return body(HttpStatus.CONFLICT, "Concurrent update; retry the operation", List.of());
             }
             case "42501" -> {
                 return body(HttpStatus.FORBIDDEN, "Operation is not permitted for the database role", List.of());
             }
             case "42883" -> {
                 log.error("Database function could not be resolved: {}", raw, ex);
-                return body(HttpStatus.INTERNAL_SERVER_ERROR, "Database function could not be resolved: " + raw, List.of());
+                return body(HttpStatus.INTERNAL_SERVER_ERROR, "Database function could not be resolved", List.of());
             }
             case "22000", "22001", "22003", "22004", "22007", "22P02" -> {
-                return body(HttpStatus.BAD_REQUEST, "Invalid value sent to the database: " + raw, List.of());
+                return body(HttpStatus.BAD_REQUEST, "Invalid value sent to the database", List.of());
             }
             default -> {
                 log.error("Unexpected SQL error [{}]: {}", state, raw, ex);
                 return body(HttpStatus.INTERNAL_SERVER_ERROR, "Database error", List.of());
             }
         }
-    }
-
-    private String constraintName(String raw) {
-        Matcher matcher = CONSTRAINT.matcher(raw);
-        return matcher.find() ? matcher.group(1) : null;
     }
 
     private String shorten(String message) {

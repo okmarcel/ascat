@@ -53,18 +53,33 @@ BEGIN
     PERFORM * FROM v_user_activity;
     PERFORM * FROM v_admin_deleted_samples;
     PERFORM * FROM v_admin_users_overview;
+    BEGIN
+        PERFORM restore_sample(v_sample, v_user);
+        RAISE EXCEPTION 'Non-admin restore was allowed';
+    EXCEPTION WHEN SQLSTATE 'A0403' THEN NULL;
+    END;
+    BEGIN
+        PERFORM restore_sample(v_sample, v_admin);
+        RAISE EXCEPTION 'Active sample restore was allowed';
+    EXCEPTION WHEN SQLSTATE 'A0409' THEN NULL;
+    END;
+    BEGIN
+        PERFORM soft_delete_sample(-1, v_user);
+        RAISE EXCEPTION 'Missing sample delete was allowed';
+    EXCEPTION WHEN SQLSTATE 'A0404' THEN NULL;
+    END;
     PERFORM soft_delete_sample(v_sample, v_user);
     BEGIN
         INSERT INTO ratings (user_id, sample_id, rating) VALUES (v_user, v_sample, 4);
         RAISE EXCEPTION 'Deleted-sample rating guard did not run';
-    EXCEPTION WHEN raise_exception THEN
-        IF SQLERRM NOT LIKE 'Cannot rate sample %' THEN RAISE; END IF;
+    EXCEPTION WHEN SQLSTATE 'A0409' THEN
+        NULL;
     END;
     BEGIN
         INSERT INTO downloads (user_id, sample_id) VALUES (v_user, v_sample);
         RAISE EXCEPTION 'Deleted-sample download guard did not run';
-    EXCEPTION WHEN raise_exception THEN
-        IF SQLERRM NOT LIKE 'Cannot download sample %' THEN RAISE; END IF;
+    EXCEPTION WHEN SQLSTATE 'A0409' THEN
+        NULL;
     END;
     PERFORM restore_sample(v_sample, v_admin);
     PERFORM soft_delete_sample(v_sample, v_admin);

@@ -134,7 +134,7 @@ public class SampleRepository {
     }
 
     public long ownerId(long sampleId) {
-        List<Long> owners = jdbc.queryForList("SELECT owner_id FROM samples WHERE sample_id = ?", Long.class, (int) sampleId);
+        List<Long> owners = jdbc.queryForList("SELECT owner_id FROM samples WHERE sample_id = ? FOR UPDATE", Long.class, (int) sampleId);
         if (owners.isEmpty()) {
             throw ApiException.notFound("Sample " + sampleId + " does not exist");
         }

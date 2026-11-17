@@ -112,6 +112,7 @@ public class SampleService {
         return detail(sampleId);
     }
 
+    @Transactional
     public SampleDetailDto update(AuthPrincipal user, long sampleId, EditSampleRequest request) {
         requireWritable(user, sampleId);
 
@@ -138,6 +139,7 @@ public class SampleService {
         repository.softDelete(sampleId, user.userId());
     }
 
+    @Transactional
     public DownloadResponse download(AuthPrincipal user, long sampleId) {
         SampleRepository.SampleRow row = repository.findAny(sampleId)
                 .orElseThrow(() -> ApiException.notFound("Sample " + sampleId + " does not exist"));
@@ -161,12 +163,14 @@ public class SampleService {
         }
     }
 
+    @Transactional
     public SampleDetailDto attachTags(AuthPrincipal user, long sampleId, List<String> tags) {
         requireWritable(user, sampleId);
         repository.attachTags(sampleId, validateTags(tags));
         return detail(sampleId);
     }
 
+    @Transactional
     public SampleDetailDto detachTag(AuthPrincipal user, long sampleId, String tagName) {
         requireWritable(user, sampleId);
         String clean = validateTag(tagName);
@@ -183,6 +187,7 @@ public class SampleService {
      * Rating insert relies on the database: the block_deleted_sample_rating trigger rejects
      * deleted samples and the primary key rejects a second rating from the same user.
      */
+    @Transactional
     public SampleDetailDto rate(AuthPrincipal user, long sampleId, Integer rating) {
         if (rating == null) {
             throw ApiException.badRequest("Field 'rating' is required");

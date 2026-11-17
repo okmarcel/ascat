@@ -7,6 +7,8 @@ import java.util.UUID;
 import javax.crypto.SecretKey;
 
 import org.springframework.stereotype.Component;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
@@ -25,8 +27,16 @@ public class JwtService {
     private final SecretKey key;
     private final java.time.Duration ttl;
 
-    public JwtService(AscatProperties properties) {
-        byte[] secret = properties.jwt().secret().getBytes(StandardCharsets.UTF_8);
+    public JwtService(AscatProperties properties, Environment environment) {
+        String configuredSecret = properties.jwt() == null ? null : properties.jwt().secret();
+        if (configuredSecret == null || configuredSecret.isBlank()) {
+            throw new IllegalStateException("Set ASCAT_JWT_SECRET (at least 32 bytes), or enable the local dev profile");
+        }
+        if (!environment.acceptsProfiles(Profiles.of("dev"))
+                && configuredSecret.equals("ascat-dev-jwt-secret-0123456789abcdef-0123456789abcdef")) {
+            throw new IllegalStateException("The development JWT secret is forbidden outside the dev profile");
+        }
+        byte[] secret = configuredSecret.getBytes(StandardCharsets.UTF_8);
         if (secret.length < 32) {
             throw new IllegalStateException("ascat.jwt.secret must be at least 32 bytes long for HS256 signing");
         }
