@@ -15,8 +15,12 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
-import org.springframework.dao.DataAccessException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 import pl.course.ascat.security.AuthPrincipal;
@@ -25,6 +29,8 @@ import pl.course.ascat.web.ApiException;
 /** Catalog, upload, metadata, deletion, download, tag and rating operations on samples. */
 @Service
 public class SampleService {
+
+    private static final Logger log = LoggerFactory.getLogger(SampleService.class);
 
     public static final List<String> FORMATS = List.of("wav", "mp3", "flac", "ogg");
 
@@ -59,6 +65,7 @@ public class SampleService {
         return SampleDetailDto.from(row, repository.tagsFor(sampleId));
     }
 
+    @Transactional
     public SampleDetailDto create(
             AuthPrincipal user,
             MultipartFile file,
@@ -78,17 +85,28 @@ public class SampleService {
         List<String> cleanTags = validateTags(tags);
 
         String storageKey = UUID.randomUUID() + "." + format;
+        // Register before copying so a failed copy also gets cleaned up on rollback.
+        // Completion runs after the transaction ends, including commit-time failures.
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status == STATUS_ROLLED_BACK) {
+                    try {
+                        storage.delete(storageKey);
+                    } catch (RuntimeException ex) {
+                        log.error("Could not clean up rolled-back upload {}", storageKey, ex);
+                    }
+                } else if (status == STATUS_UNKNOWN) {
+                    // Keep the audio: the database may have committed despite the error.
+                    log.error("Upload transaction outcome unknown; retained audio {} for reconciliation", storageKey);
+                }
+            }
+        });
         storage.save(storageKey, file);
 
-        long sampleId;
-        try {
-            sampleId = repository.insert(user.userId(), cleanName, length, cleanBpm, format, storageKey);
-            if (!cleanTags.isEmpty()) {
-                repository.attachTags(sampleId, cleanTags);
-            }
-        } catch (DataAccessException ex) {
-            storage.delete(storageKey);
-            throw ex;
+        long sampleId = repository.insert(user.userId(), cleanName, length, cleanBpm, format, storageKey);
+        if (!cleanTags.isEmpty()) {
+            repository.attachTags(sampleId, cleanTags);
         }
 
         return detail(sampleId);

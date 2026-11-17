@@ -42,8 +42,8 @@ public class AudioStorage {
 
     public Path save(String storageKey, MultipartFile file) {
         Path target = resolve(storageKey);
-        try {
-            Files.copy(file.getInputStream(), target, StandardCopyOption.REPLACE_EXISTING);
+        try (var input = file.getInputStream()) {
+            Files.copy(input, target, StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException ex) {
             throw new UncheckedIOException("Could not store audio file " + storageKey, ex);
         }
