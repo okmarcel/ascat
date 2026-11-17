@@ -106,8 +106,7 @@ public class SampleRepository {
     }
 
     public List<SampleDto> listInCollection(long collectionId) {
-        return jdbc.query("""
-                SELECT """ + LIST_COLUMNS + """
+        return jdbc.query(LIST_COLUMNS + """
                 FROM collection_samples cs
                 JOIN v_active_catalog c ON c.sample_id = cs.sample_id
                 WHERE cs.collection_id = ?
