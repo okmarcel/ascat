@@ -3,6 +3,9 @@ package pl.course.ascat.admin;
 import java.util.List;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import pl.course.ascat.auth.UserDto;
 import pl.course.ascat.sample.AudioStorage;
@@ -44,14 +47,22 @@ public class AdminService {
     }
 
     /** Permanent deletion is only allowed for samples that are already archived. */
+    @Transactional
     public void hardDelete(AuthPrincipal adminPrincipal, long sampleId) {
-        SampleRepository.SampleRow row = samples.findAny(sampleId)
-                .orElseThrow(() -> ApiException.notFound("Sample " + sampleId + " does not exist"));
-        if (!samples.isDeleted(sampleId)) {
-            throw ApiException.conflict("Sample " + sampleId + " is still active - soft-delete it before permanent deletion");
-        }
-        samples.hardDelete(sampleId);
-        storage.delete(row.storageKey());
+        String storageKey = samples.hardDelete(sampleId).orElseThrow(() -> {
+            if (samples.findAny(sampleId).isEmpty()) {
+                return ApiException.notFound("Sample " + sampleId + " does not exist");
+            }
+            return ApiException.conflict("Sample " + sampleId + " is still active - soft-delete it before permanent deletion");
+        });
+        // A concurrent restore may cause DELETE to match nothing. Only the key returned
+        // by a successful, committed deletion authorizes removing the physical audio.
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                storage.delete(storageKey);
+            }
+        });
     }
 
     public UserDto setActive(AuthPrincipal adminPrincipal, long userId, boolean active) {

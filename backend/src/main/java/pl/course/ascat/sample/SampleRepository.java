@@ -183,8 +183,12 @@ public class SampleRepository {
         SqlParams.callFunction(jdbc, "SELECT soft_delete_sample(?, ?)", (int) sampleId, (int) userId);
     }
 
-    public int hardDelete(long sampleId) {
-        return jdbc.update("DELETE FROM samples WHERE sample_id = ? AND is_deleted", sampleId);
+    /** Atomically checks archival state and returns the key only for the row actually deleted. */
+    public Optional<String> hardDelete(long sampleId) {
+        return jdbc.queryForList("""
+                DELETE FROM samples WHERE sample_id = ? AND is_deleted
+                RETURNING storage_key
+                """, String.class, sampleId).stream().findFirst();
     }
 
     public void recordDownload(long userId, long sampleId) {
