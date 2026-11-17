@@ -231,8 +231,8 @@ BEGIN
 END;
 $$;
 
--- Grant roles to the development database owner from .env
-GRANT ascat_admin, ascat_user TO ascat;
+-- The schema owner already has access. These roles are for separate SQL clients;
+-- the backend service account is configured by 02_runtime_permissions.sql.
 
 -- Administrator role privileges: full audit, soft-deleted catalog, administrative routines
 GRANT SELECT ON
